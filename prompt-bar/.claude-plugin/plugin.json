@@ -5,6 +5,8 @@
     "name": "Prompt Bar"
   },
   "description": "One bar above the prompt: context, 5-hour and 7-day usage rings, prompt cache timer, Fix Text and Master prompt buttons with Undo, and a Side chat button.",
+  "homepage": "https://github.com/LegacyGH7/claude-prompt-bar",
+  "repository": "https://github.com/LegacyGH7/claude-prompt-bar",
   "userConfig": {
     "model": {
       "type": "string",

@@ -2,6 +2,8 @@
 
 ![A messy prompt is typed, one click on Fix Text turns it into a clean list, and Undo brings it back](images/demo.gif)
 
+[Watch it with sound on TikTok](https://www.tiktok.com/@randomaimods/video/7722600892507180309)
+
 I type fast and my prompts come out messy, so I made a bar that sits above the prompt box in Claude Code. One click cleans up the text before I send it. It also shows how much of my usage I've gone through.
 
 ## Install
@@ -10,7 +12,7 @@ I type fast and my prompts come out messy, so I made a bar that sits above the p
 claude plugin install prompt-bar --marketplace LegacyGH7/claude-prompt-bar
 ```
 
-Restart Claude Code and it's there, in the terminal and in the desktop app's Code tab.
+Restart Claude Code and it's there, in the terminal and in the desktop app's Code tab. If the install mentions an option that isn't set, ignore it. The bar works without it.
 
 No terminal? In the desktop app, click + next to the prompt box, then Plugins, Add marketplace, and enter `LegacyGH7/claude-prompt-bar`. Then click Add plugin.
 
@@ -54,5 +56,7 @@ claude plugin uninstall prompt-bar@prompt-bar-share
 ```
 
 Found a bug or want something added? [Open an issue](https://github.com/LegacyGH7/claude-prompt-bar/issues).
+
+New versions and other mods: [@randomaimods on TikTok](https://www.tiktok.com/@randomaimods).
 
 MIT licence. Not made by Anthropic.
