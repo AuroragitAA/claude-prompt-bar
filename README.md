@@ -1,6 +1,6 @@
 # Prompt bar for Claude Code
 
-![The prompt bar](images/prompt-bar.png)
+![A messy prompt is typed, one click on Fix Text turns it into a clean list, and Undo brings it back](images/demo.gif)
 
 I type fast and my prompts come out messy, so I made a bar that sits above the prompt box in Claude Code. One click cleans up the text before I send it. It also shows how much of my usage I've gone through.
 
@@ -31,6 +31,8 @@ into this:
 It fixes what you wrote and doesn't add requests of its own.
 
 ## Everything else on the bar
+
+![The prompt bar](images/prompt-bar.png)
 
 | On the bar | What it does |
 |---|---|
