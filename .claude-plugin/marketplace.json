@@ -1,0 +1,13 @@
+{
+  "name": "prompt-bar-share",
+  "owner": {
+    "name": "Prompt Bar"
+  },
+  "plugins": [
+    {
+      "name": "prompt-bar",
+      "source": "./prompt-bar",
+      "description": "One bar above the prompt: usage rings, prompt cache timer, Fix Text and Master prompt buttons with Undo, and a Side chat button."
+    }
+  ]
+}

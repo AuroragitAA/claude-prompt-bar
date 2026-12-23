@@ -1,0 +1,22 @@
+{
+  "name": "prompt-bar",
+  "version": "0.3.0",
+  "author": {
+    "name": "Prompt Bar"
+  },
+  "description": "One bar above the prompt: context, 5-hour and 7-day usage rings, prompt cache timer, Fix Text and Master prompt buttons with Undo, and a Side chat button.",
+  "userConfig": {
+    "model": {
+      "type": "string",
+      "title": "Master prompt model",
+      "description": "The model that rewrites your draft when you press Master prompt.",
+      "default": "opus",
+      "options": [
+        "opus",
+        "sonnet",
+        "haiku"
+      ]
+    }
+  },
+  "license": "MIT"
+}

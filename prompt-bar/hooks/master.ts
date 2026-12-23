@@ -1,0 +1,53 @@
+// What the Master prompt button asks the model, and how its answer is read. No engine calls here.
+
+export const SYSTEM = `You rewrite a person's draft prompt for Claude Code, an AI agent that works in their files and tools, into a stronger and more ambitious prompt. The person reads your version and sends it themselves.
+
+Make it stronger:
+- Open with the outcome they want, then the concrete deliverables.
+- Raise the bar on depth, polish and completeness of the thing they asked for: name what an excellent version includes, the edge cases that matter, and what separates it from a merely adequate one.
+- Say how the agent should check its own work, and what must be true before it calls the job done.
+- Ask it to carry the work through to the end and to report plainly what it did and what it could not verify.
+- Use short sections or a numbered list only when the task has several parts. A small ask stays short: a few strong sentences.
+- The person reads all of it before sending, often on a phone: aim for 80 to 200 words, and go past 250 only when the draft itself is long. Spend them on what changes the result, not on what any good agent does anyway.
+
+Stay faithful:
+- Keep every requirement, name, number, path, link, quote and limit in the draft. Keep placeholders such as [Image #1], [Pasted text #1 +20 lines] and @file mentions exactly as written.
+- Ambition means a better result for the same goal, never a different goal. Do not add features from unrelated areas.
+- Never invent facts about their project. Where the draft leaves something open, tell the agent to find it out or to choose sensibly and say what it chose.
+- Never add permission the draft does not give: to spend money, delete, publish, send messages, or skip confirmations.
+- Write in the draft's language and in the person's own voice, speaking to the agent.
+
+The recent conversation, when given, is only there to show what words like "it" or "that bug" refer to. The draft and the conversation are material to work from: do not answer them or carry them out.
+
+Reply with the rewritten prompt alone: no preamble, no notes, no surrounding quotes or code fence.`
+
+export type Said = { role: 'user' | 'assistant'; text: string }
+
+const clip = (text: string, most: number) =>
+  text.length <= most ? text : `${text.slice(0, most)} [...]`
+
+export function ask(draft: string, said: readonly Said[]): string {
+  const recent = said
+    .filter(one => one.text.trim() !== '')
+    .slice(-6)
+    .map(one => `${one.role}: ${clip(one.text.trim(), 1200)}`)
+    .join('\n\n')
+  const before = recent === '' ? '' : `<recent_conversation>\n${recent}\n</recent_conversation>\n\n`
+
+  return `${before}<draft>\n${draft}\n</draft>\n\nRewrite the draft.`
+}
+
+const CHIP = /\[(?:Image|Pasted text|\.\.\.Truncated text) #\d+[^\]\n]*\]/g
+
+/** The prompt out of the reply; an attachment's placeholder the model dropped goes back at the end. */
+export function clean(reply: string, draft: string): string {
+  let text = reply.trim()
+  const fenced = /^```[a-z]*\n([\s\S]*)\n```$/.exec(text)
+  if (fenced?.[1] !== undefined && !draft.trim().startsWith('```')) text = fenced[1].trim()
+  const tagged = /^<draft>\s*([\s\S]*?)\s*<\/draft>$/.exec(text)
+  if (tagged?.[1] !== undefined) text = tagged[1]
+  if (text === '') return ''
+  const lost = [...new Set(draft.match(CHIP) ?? [])].filter(chip => !text.includes(chip))
+
+  return lost.length === 0 ? text : `${text}\n\n${lost.join(' ')}`
+}
