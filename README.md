@@ -43,7 +43,7 @@ It fixes what you wrote and doesn't add requests of its own.
 | cache | minutes left before the prompt cache goes cold |
 | Master prompt | rewrites your draft into a deeper prompt; its model and reasoning level are options |
 | Undo arrows | put your old text back |
-| ▾ / ▸ | folds the bar away and brings it back |
+| ▾ / ▸ (▴ in VS Code) | folds the bar away and brings it back |
 | ↑ Update | shows when there's a new version; one click installs it |
 | Side chat | puts `/btw` before your draft, so it opens in a side chat (desktop app only) |
 

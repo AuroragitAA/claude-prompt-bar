@@ -11,7 +11,7 @@ Neither button sends anything. Each has its own **Undo** on its left, which goes
 
 **Side chat**, beside the bar in the desktop app, puts `/btw` in front of your draft; press Enter and it opens in a side chat. A second press takes `/btw` off again. It needs free room to the right of the prompt box; Ctrl+; opens a side chat too.
 
-**▾** at the left folds the bar down to that arrow; **▸** brings it back. It is remembered.
+**▾** at the left folds the bar down to one arrow (**▸**, or a centred **▴** in VS Code); press it to bring the bar back. It is remembered. Folded, nothing else shows, the update button included.
 
 **Updates**: once a day the bar asks GitHub for the latest release, sending nothing about you. When there is one, **↑ Update** installs it with Claude Code's own `plugin update`. A terminal reloads at once; VS Code and the desktop app use it from your next chat. The `updates` option turns this off.
 

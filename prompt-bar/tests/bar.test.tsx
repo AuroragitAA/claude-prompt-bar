@@ -500,8 +500,11 @@ for (const surface of SURFACES) {
     expect(open[0]).toBe('fold')
     expect((await ui.find({ key: 'fold' }))?.text).toContain('▾')
     await ui.press({ key: 'fold' })
+    // Folded, the arrow is all there is. In VS Code it points up, over the middle of the prompt box.
     expect(await keys()).toEqual(['fold'])
-    expect((await ui.find({ key: 'fold' }))?.text).toContain('▸')
+    const isMiddle = surface === 'vscode'
+    expect((await ui.find({ key: 'fold' }))?.text).toContain(isMiddle ? '▴' : '▸')
+    expect(JSON.stringify(await ui.drawn()).includes('"justifyContent":"center"')).toBe(isMiddle)
     expect(await ui.find({ type: 'Text', text: /context/ })).toBe(undefined)
     await ui.press({ key: 'fold' })
     expect(await keys()).toEqual(open)
@@ -536,6 +539,8 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'update' })
     // The test's copy sits in a folder, not in the plugin cache.
     expect(w.toasts.at(-1)).toContain('folder')
+    await ui.press({ key: 'fold' })
+    expect(await ui.find({ key: 'update' })).toBe(undefined)
     await ui.unmount()
   })
 }

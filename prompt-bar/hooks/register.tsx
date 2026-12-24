@@ -303,12 +303,14 @@ export const register: Register = (on, options) => {
     const bottom = isTerminal ? 'flex-end' : 'center'
 
     // The arrow at the side folds the bar down to itself, and back. It is remembered.
+    // In VS Code the folded arrow sits over the middle of the prompt box, pointing up to where the bar opens.
+    const isMiddle = isShut && e.surface === 'vscode'
     const fold = (
       <Button
         key="fold"
         plain
         dimColor
-        label={isShut ? '▸' : '▾'}
+        label={isMiddle ? '▴' : isShut ? '▸' : '▾'}
         hotkey={hotkey('c')}
         onPress={async () => {
           await $.store.set('shut', !isShut)
@@ -316,20 +318,14 @@ export const register: Register = (on, options) => {
         }}
       />
     )
+    // Folded, the arrow is all there is.
+    if (isShut) return <Box flexDirection="row" justifyContent={isMiddle ? 'center' : 'flex-start'}>{fold}</Box>
     // Once installed it stays as a note: a toast is gone in seconds, and not every surface shows one.
     const updater = latest !== undefined && (
       isInstalled
         ? <Text key="update" dimColor>{isTight ? '✓ new chat' : `✓ ${latest} in a new chat`}</Text>
         : <Button key="update" label={updating ? 'Updating…' : isTight ? '↑ Update' : `↑ Update to ${latest}`} onPress={press => update($, press.surface)} />
     )
-    if (isShut) {
-      return (
-        <Box flexDirection="row" alignItems="center" gap={isTerminal ? 1 : 'sm'}>
-          {fold}
-          {updater}
-        </Box>
-      )
-    }
 
     // Each group wraps as whole pieces, so a narrow bar grows a line instead of cutting words.
     return (
