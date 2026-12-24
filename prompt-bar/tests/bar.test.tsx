@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { grew, lost } from '../hooks/fix'
 import { cell, CONTEXT, GREEN, left, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
-import { ask, clean } from '../hooks/master'
+import { ask, clean, parts } from '../hooks/master'
 
 const BAND = {
   plugin: 'prompt-bar',
@@ -17,7 +17,7 @@ const BAND = {
     view: {},
   },
 } as const
-const SURFACES = ['terminal', 'desktop'] as const
+const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 const MINUTE = 60_000
 
 type World = {
@@ -25,6 +25,7 @@ type World = {
   calls: { model: string; prompt: string; system: string }[]
   toasts: string[]
   copied: string[]
+  logs: string[]
   usage: Record<string, unknown>
   answer: () => unknown
 }
@@ -36,6 +37,7 @@ function world(on: Parameters<Parameters<typeof test>[1] & ((...a: any[]) => unk
     calls: [],
     toasts: [],
     copied: [],
+    logs: [],
     usage: {
       startedAt: 0,
       context: { tokens: 24_000, window: 200_000, percent: 12 },
@@ -70,6 +72,10 @@ function world(on: Parameters<Parameters<typeof test>[1] & ((...a: any[]) => unk
     return { value: { isCopied: true } }
   })
   hook('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  hook('ui.log', (_: unknown, e: { text: string }) => {
+    w.logs.push(e.text)
+    return { value: undefined }
+  })
   return w
 }
 
@@ -78,11 +84,11 @@ const BESIDE = {
   component: 'BesidePrompt',
   props: { maxColumns: 14, floatRows: 14, floatColumns: 100, isWorking: false, view: {} },
 } as const
-// Which Undo is lit: the white square in the app, the only one drawn in the terminal.
+// Which Undo is lit: the white square in the app, the arrow at full strength elsewhere.
 const lit = async (ui: any) => {
   const undos = (await ui.findAll({ type: 'Button' })).filter((one: any) => one.key.startsWith('undo-'))
   const pictures = (await ui.findAll({ type: 'Svg' })).filter((one: any) => /ndo/.test(JSON.stringify(one)))
-  if (pictures.length === 0) return undos.map((one: any) => one.key)
+  if (pictures.length === 0) return undos.filter((one: any) => !one.props.dimColor).map((one: any) => one.key)
   return undos.filter((_: unknown, i: number) => JSON.stringify(pictures[i]).includes('#f4f4f4')).map((one: any) => one.key)
 }
 
@@ -167,30 +173,32 @@ for (const surface of SURFACES) {
       await ui.unmount()
     })
 
-    test('each button has its own Undo, and in the app nothing moves when it lights up', async ($, on) => {
+    test('each button has its own Undo, and outside the terminal nothing moves when it lights up', async ($, on) => {
       mock.clock(on)
       const w = world(on, { draft: 'teh page', answer: () => ({ isAnswered: true, text: 'The page.', usage: {} }) })
       const ui = await $.ui.mount({ ...BAND, surface })
       const buttons = async () => (await ui.findAll({ type: 'Button' })) as any[]
       const keys = async () => (await buttons()).map(one => one.key)
       const all = ['undo-fix', 'fix', 'undo-master', 'master']
-      expect(await keys()).toEqual(surface === 'terminal' ? ['fix', 'master'] : all)
-      if (surface === 'desktop') {
+      // Only the terminal hides an Undo that cannot act.
+      const isTerminal = surface === 'terminal'
+      expect(await keys()).toEqual(isTerminal ? ['fix', 'master'] : all)
+      if (!isTerminal) {
         await ui.press({ key: 'undo-fix' })
         await ui.press({ key: 'undo-master' })
         expect(w.draft).toBe('teh page')
       }
       await ui.press({ key: 'fix' })
       expect(w.draft).toBe('The page.')
-      expect(await keys()).toEqual(surface === 'terminal' ? ['undo-fix', 'fix', 'master'] : all)
+      expect(await keys()).toEqual(isTerminal ? ['undo-fix', 'fix', 'master'] : all)
       expect(await lit(ui)).toEqual(['undo-fix'])
-      if (surface === 'desktop') {
+      if (!isTerminal) {
         await ui.press({ key: 'undo-master' })
         expect(w.draft).toBe('The page.')
       }
       const asDrawn = JSON.stringify(await buttons())
       expect((asDrawn.match(/"hotkey":"."/g) ?? []).length).toBe(surface === 'terminal' ? 3 : 0)
-      expect(asDrawn.includes('"variant":"primary"')).toBe(surface === 'terminal')
+      expect(asDrawn.includes('"variant":"primary"')).toBe(surface !== 'desktop')
       await ui.press({ key: 'undo-fix' })
       expect(w.draft).toBe('teh page')
       expect(await lit(ui)).toEqual([])
@@ -381,14 +389,89 @@ test('no outlined box of Side chat is left with the padding the app adds, which 
   await ui.unmount()
 })
 
-test('a narrow window drops the small words before the bar needs a second line', async ($, on) => {
+// The bar at a width: its texts, its button labels, and everything as drawn.
+const at = async ($: any, surface: string, bodyColumns: number) => {
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns }, surface })
+  const texts = (await ui.findAll({ type: 'Text' })).map((one: any) => one.text)
+  const labels = (await ui.findAll({ type: 'Button' })).map((one: any) => one.props.label)
+  const drawn = JSON.stringify(await ui.drawn())
+  await ui.unmount()
+
+  return { texts, labels, drawn }
+}
+
+for (const [surface, wide, middle, narrow] of [
+  ['desktop', 90, 70, 50],
+  ['vscode', 110, 90, 45],
+  ['mobile', 110, 90, 45],
+] as const) {
+  test(`${surface} gives up words, then long labels, and never cuts a text`, async ($, on) => {
+    mock.clock(on)
+    world(on)
+    const big = await at($, surface, wide)
+    expect(big.texts).toContain('12% context')
+    expect(big.labels).toContain('Master prompt')
+    expect(big.drawn).toContain('"width":114')
+    const some = await at($, surface, middle)
+    expect(some.texts).toContain('12%')
+    expect(some.texts).toContain('74% 5h')
+    expect(some.texts).toContain('warm 53m')
+    expect(some.labels).toContain('Master prompt')
+    const small = await at($, surface, narrow)
+    expect(small.labels).toContain('Fix')
+    expect(small.labels).toContain('Master')
+    expect(small.drawn).toContain('"width":76')
+    for (const one of [big, some, small]) expect(one.drawn).not.toContain('truncate')
+  })
+}
+
+for (const surface of ['vscode', 'mobile'] as const) {
+  // These draw a picture button as its name in letters, which is what crowded the bar.
+  test(`${surface} has no picture buttons, and Undo is the arrow beside each button`, async ($, on) => {
+    mock.clock(on)
+    world(on)
+    const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface })
+    const buttons = async () => (await ui.findAll({ type: 'Button' })) as any[]
+    const labels = ['↶', 'Fix Text', '↶', 'Master prompt']
+    expect((await buttons()).map(one => one.props.label)).toEqual(labels)
+    await ui.press({ key: 'master' })
+    expect((await buttons()).map(one => one.props.label)).toEqual(labels)
+    expect((await buttons()).filter(one => (one.children ?? []).some((child: any) => child?.type === 'Svg'))).toEqual([])
+    await ui.unmount()
+  })
+}
+
+const NOTED = '<notes>\n1. A pro would also: test on a phone.\n2. Start from: the source.\n</notes>\n<prompt>\nBuild the page.\n</prompt>'
+
+test('the notes go to the chat and only the prompt goes in the box', async ($, on) => {
   mock.clock(on)
-  world(on)
-  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 70 }, surface: 'desktop' })
-  const drawn = (await ui.findAll({ type: 'Text' })).map((one: any) => one.text)
-  expect(drawn).toContain('12%')
-  expect(drawn).toContain('warm 53m')
-  expect(drawn.filter((text: string) => /context|cache/.test(text))).toEqual([])
-  expect(JSON.stringify(await ui.findAll({ type: 'Box' }))).not.toContain('"flexWrap":"wrap"')
+  const w = world(on, { answer: () => ({ isAnswered: true, text: NOTED, usage: {} }) })
+  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  await ui.press({ key: 'master' })
+  expect(w.draft).toBe('Build the page.')
+  expect(w.logs.length).toBe(1)
+  expect(w.logs[0]).toContain('test on a phone')
+  await ui.unmount()
+})
+
+test('a reply without the tags is still the prompt, and tags inside a prompt stay', () => {
+  expect(parts('Just do it.')).toEqual({ notes: undefined, prompt: 'Just do it.' })
+  expect(parts(NOTED).prompt.trim()).toBe('Build the page.')
+  expect(parts('<prompt>\nKeep the <notes> tag in a.xml\n</prompt>').prompt.trim()).toBe('Keep the <notes> tag in a.xml')
+  expect(parts('<prompt>\nKeep <notes>mine</notes>\n</prompt>').prompt.trim()).toBe('Keep <notes>mine</notes>')
+  // A fence, a greeting or a sign-off around the two blocks stays out of the box.
+  for (const wrapped of ['```\n' + NOTED + '\n```', 'Here it is:\n' + NOTED, NOTED + '\nHope this helps.']) {
+    expect(parts(wrapped).prompt.trim()).toBe('Build the page.')
+    expect(parts(wrapped).notes).toContain('test on a phone')
+  }
+  expect(parts('<notes>n</notes>\nDo X').prompt.trim()).toBe('Do X')
+})
+
+test('one exact model and a reasoning level can be chosen', { options: { model: 'claude-opus-4-8', effort: 'max' } }, async ($, on) => {
+  mock.clock(on)
+  const w = world(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  await ui.press({ key: 'master' })
+  expect(w.calls[0]).toMatchObject({ model: 'claude-opus-4-8', effort: 'max', thinking: true })
   await ui.unmount()
 })

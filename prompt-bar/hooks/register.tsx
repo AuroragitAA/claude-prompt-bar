@@ -1,12 +1,20 @@
-import type { EngineInterface, Register, RenderSurface } from 'claude-code'
+import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'claude-code'
 
 import { askFix, FIX_SYSTEM, grew, lost } from './fix'
 import { cell, CELLS, CONTEXT, DIVIDER, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
-import { ask, clean, SYSTEM } from './master'
+import { ask, clean, parts, SYSTEM } from './master'
 
 const TICK_MS = 15_000
-const ROOMY = 82 // columns of the app's bar below which the small words go
-const TINY = 58 // and below which it may take a second line after all, as the buttons no longer fit
+// Columns of the bar under which it gives something up: first the words "context" and "cache", then the long
+// button labels and a third of the cache line. What still does not fit wraps to another line: nothing is cut.
+// VS Code and the phones count columns of a proportional font, so their numbers are their own: measured
+// with VS Code's styles, one line takes 93 columns with every word, 86 without the two, 69 with short labels.
+const FIT = {
+  terminal: { words: 80, labels: 0 },
+  desktop: { words: 82, labels: 58 },
+  vscode: { words: 94, labels: 86 },
+  mobile: { words: 94, labels: 86 },
+} as const
 
 // The side chat button, in cells of the app's code font (16 pixels to a row): the bar is 68 pixels tall.
 const SIDE = { columns: 9, rows: 4.25, gap: 0.4 }
@@ -19,6 +27,8 @@ const shown = (percent: number | undefined) => (percent === undefined ? '–' : 
 
 type Job = 'fix' | 'master'
 const NAME = { fix: 'Fix Text', master: 'Master prompt' } as const
+const SHORT = { fix: 'Fix', master: 'Master' } as const
+const BUSY = { fix: 'Fixing…', master: 'Rewriting…' } as const
 
 let working: Job | undefined
 let replaced: { job: Job; draft: string }[] = [] // the drafts that rewrites took the place of, newest last
@@ -35,7 +45,7 @@ async function keep($: EngineInterface, surface: RenderSurface, text: string, wh
   }
 }
 
-async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, model: string) {
+async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, model: string, effort: ModelEffort) {
   if (working !== undefined) return
   working = job
   const name = NAME[job]
@@ -56,16 +66,19 @@ async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, mod
           model,
           system: SYSTEM,
           prompt: ask(draft, await recent($)),
-          maxTokens: 8000,
-          effort: 'medium',
-          timeoutMs: 180_000,
+          // Thinking spends from the same cap, and the higher levels take minutes.
+          maxTokens: 32_000,
+          effort,
+          thinking: effort !== 'low',
+          timeoutMs: effort === 'xhigh' || effort === 'max' ? 600_000 : 180_000,
         }))
     if (!reply.isAnswered) {
       const why = reply.reason === 'api-error' ? `${reply.error}${reply.status === null ? '' : ` ${reply.status}`}` : reply.reason
       $.ui.toast(`${name} failed (${why}). Your draft is unchanged.`, { timeoutMs: 8000 })
       return
     }
-    const text = clean(reply.text, draft)
+    const { notes, prompt } = job === 'master' ? parts(reply.text) : { notes: undefined, prompt: reply.text }
+    const text = clean(prompt, draft)
     if (text === '') {
       $.ui.toast(`${name} came back empty. Your draft is unchanged.`)
       return
@@ -93,6 +106,8 @@ async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, mod
     }
     replaced.push({ job, draft })
     $.ui.toast(job === 'fix' ? 'Text fixed. Read it, then send.' : 'Master prompt is in the box. Read it, then send.')
+    // A line in the chat for the person to read; it is not sent to the model.
+    if (notes) $.ui.log(`How a pro would take this:\n${notes}`)
   } catch (error) {
     $.ui.toast(`${name} failed (${error instanceof Error ? error.message : 'unknown'}).`, { timeoutMs: 8000 })
   } finally {
@@ -132,7 +147,9 @@ async function side($: EngineInterface) {
 }
 
 export const register: Register = (on, options) => {
-  const model = typeof options.model === 'string' && options.model !== '' ? options.model : 'opus'
+  const setting = (value: unknown, or: string) => (typeof value === 'string' && value !== '' ? value : or)
+  const model = setting(options.model, 'opus')
+  const effort = setting(options.effort, 'medium') as ModelEffort
   on('session.start', ($, e, next) => {
     // Only the minutes move by themselves; this redraws the bar and asks no model.
     ticking?.cancel()
@@ -189,6 +206,10 @@ export const register: Register = (on, options) => {
     const isWarm = left > 0
     const minutes = promptCache?.ttl === '5m' ? 5 : 60
     const part = share(left / 60_000, minutes)
+    const isTerminal = e.surface === 'terminal'
+    const isRoomy = e.props.bodyColumns >= FIT[e.surface].words
+    const isTight = e.props.bodyColumns < FIT[e.surface].labels
+    const isTiny = e.props.bodyColumns < 40 // the gauges themselves wrap here, and a divider would be left hanging
     const { Box, Button, Text } = $.ui.resolve(e)
     const picture = (percent: number | undefined, name: string, at: Marks) => {
       if (e.surface === 'terminal') {
@@ -218,15 +239,19 @@ export const register: Register = (on, options) => {
         )
       }
       const { Svg } = $.ui.resolve(e)
+      const [width, height] = isTight ? [LINE_WIDTH * 2 / 3, LINE_HEIGHT * 2 / 3] : [LINE_WIDTH, LINE_HEIGHT]
 
-      return <Svg source={line(part)} alt={`cache heat: ${Math.ceil(part * minutes)} of ${minutes} minutes left`} width={LINE_WIDTH} height={LINE_HEIGHT} />
+      return <Svg source={line(part)} alt={`cache heat: ${Math.ceil(part * minutes)} of ${minutes} minutes left`} width={Math.round(width)} height={Math.round(height)} />
     }
     // The app draws every hotkey as a small box of its own, which pushed the buttons onto a second line: keys are the terminal's alone.
-    const hotkey = (key: string) => (e.surface === 'terminal' ? key : undefined)
-    // One Undo for each button. In the app its square is always there, so nothing moves when it lights up.
+    const hotkey = (key: string) => (isTerminal ? key : undefined)
+    // One Undo for each button, the arrow beside it. It is always there, so nothing moves when it lights up.
+    // The desktop app draws it as a picture. VS Code and the phones drop pictures, so theirs is the arrow itself.
+    // The terminal shows it only when it can act.
     const undoOf = (job: Job) => {
       const isLit = working === undefined && replaced[replaced.length - 1]?.job === job
-      if (e.surface === 'terminal') return isLit && <Button key={`undo-${job}`} label="↶" hotkey="u" onPress={() => undo($, job)} />
+      if (isTerminal) return isLit && <Button key={`undo-${job}`} label="↶" hotkey="u" onPress={() => undo($, job)} />
+      if (e.surface !== 'desktop') return <Button key={`undo-${job}`} label="↶" dimColor={!isLit} onPress={() => undo($, job)} />
       const { Svg } = $.ui.resolve(e)
 
       return (
@@ -235,52 +260,55 @@ export const register: Register = (on, options) => {
         </Button>
       )
     }
-    // One line in the app: in a narrow window the small words shorten, then go, and the bar keeps its height.
-    const isOneLine = e.surface !== 'terminal' && e.props.bodyColumns >= TINY
-    const wrap = isOneLine ? 'nowrap' : 'wrap'
-    const cut = isOneLine ? 'truncate-end' : undefined
-    const word = (name: string) => (e.surface !== 'terminal' && e.props.bodyColumns < ROOMY ? '' : <Text dimColor> {name}</Text>)
-    const between = e.surface === 'terminal' ? 1 : 1.1
+    // "5h" and "7d" stay at any width: without them the rings are unnamed numbers.
+    const word = (name: string) => (isRoomy || name.length < 3 ? <Text dimColor> {name}</Text> : '')
+    const labelOf = (job: Job) => (working === job ? BUSY[job] : (isTight ? SHORT : NAME)[job])
+    // VS Code and the phones fill every button: there the lesser ones are outlined, so one stands out.
+    const isFilled = e.surface === 'vscode' || e.surface === 'mobile'
+    const between = isTerminal ? 1 : 1.1
+    const bottom = isTerminal ? 'flex-end' : 'center'
 
+    // Each group wraps as whole pieces, so a narrow bar grows a line instead of cutting words.
     return (
-      <Box width="100%" flexDirection="row" flexWrap={wrap} alignItems={e.surface === 'terminal' ? 'flex-end' : 'center'} gap={e.surface === 'terminal' ? 2 : 'sm'}>
-        <Box flexDirection="row" flexWrap={wrap} flexShrink={1} minWidth={0} alignItems={e.surface === 'terminal' ? 'flex-end' : 'center'} gap={between}>
+      <Box width="100%" flexDirection="row" flexWrap="wrap" alignItems={bottom} gap={isTerminal ? 2 : 'sm'} rowGap={isTerminal ? 0 : 0.25}>
+        <Box flexDirection="row" flexWrap="wrap" flexShrink={1} minWidth={0} alignItems={bottom} columnGap={between}>
           {rings.map(({ name, percent, at }, i) => [
-            i > 0 && divider(1),
-            <Box key={name} flexDirection="row" flexShrink={1} minWidth={0} alignItems="center" gap={e.surface === 'terminal' ? 1 : 'xs'}>
+            i > 0 && !isTiny && divider(1),
+            <Box key={name} flexDirection="row" flexWrap="nowrap" flexShrink={0} alignItems="center" gap={isTerminal ? 1 : 'xs'}>
               {picture(percent, name, at)}
-              <Text tabular wrap={cut}>
+              <Text tabular>
                 {shown(percent)}{word(name)}
               </Text>
             </Box>,
           ])}
-          {divider(2)}
-          <Box flexDirection="column" alignItems="center" gap={e.surface === 'terminal' ? 0 : 'xs'}>
+          {!isTiny && divider(2)}
+          <Box flexDirection="column" flexShrink={0} alignItems="center" gap={isTerminal ? 0 : 'xs'}>
             {heatLine()}
-            <Text tabular wrap={cut}>
+            <Text tabular>
               {isWarm ? `warm ${Math.ceil(left / 60_000)}m` : 'cold'}{word('cache')}
             </Text>
           </Box>
-          {divider(2)}
+          {!isTight && !isTiny && divider(2)}
         </Box>
-        <Box flexGrow={1} flexShrink={0} flexDirection="row" justifyContent="flex-end" alignItems="center" gap={e.surface === 'terminal' ? 2 : 'sm'}>
-          <Box flexDirection="row" alignItems="center" gap={e.surface === 'terminal' ? 1 : 0.75}>
+        <Box flexGrow={1} flexShrink={1} minWidth={0} flexDirection="row" flexWrap="wrap" justifyContent="flex-end" alignItems="center" gap={isTerminal ? 2 : 'sm'}>
+          <Box flexDirection="row" flexWrap="nowrap" alignItems="center" gap={isTerminal ? 1 : 0.75}>
             {undoOf('fix')}
             <Button
               key="fix"
-              label={working === 'fix' ? 'Fixing…' : NAME.fix}
+              label={labelOf('fix')}
+              dimColor={isFilled}
               hotkey={hotkey('f')}
-              onPress={press => rewrite($, press.surface, 'fix', 'sonnet')}
+              onPress={press => rewrite($, press.surface, 'fix', 'sonnet', effort)}
             />
           </Box>
-          <Box flexDirection="row" alignItems="center" gap={e.surface === 'terminal' ? 1 : 0.75}>
+          <Box flexDirection="row" flexWrap="nowrap" alignItems="center" gap={isTerminal ? 1 : 0.75}>
             {undoOf('master')}
             <Button
               key="master"
-              label={working === 'master' ? 'Rewriting…' : NAME.master}
+              label={labelOf('master')}
               hotkey={hotkey('m')}
-              variant={e.surface === 'terminal' ? 'primary' : undefined}
-              onPress={press => rewrite($, press.surface, 'master', model)}
+              variant={e.surface === 'desktop' ? undefined : 'primary'}
+              onPress={press => rewrite($, press.surface, 'master', model, effort)}
             />
           </Box>
         </Box>
