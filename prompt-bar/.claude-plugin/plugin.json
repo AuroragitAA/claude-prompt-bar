@@ -1,6 +1,6 @@
 {
   "name": "prompt-bar",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "author": {
     "name": "Prompt Bar"
   },
@@ -11,12 +11,40 @@
     "model": {
       "type": "string",
       "title": "Master prompt model",
-      "description": "The model that rewrites your draft when you press Master prompt.",
+      "description": "The model that rewrites your draft when you press Master prompt. opus, sonnet and haiku follow the newest of each; a claude- name keeps that one version.",
       "default": "opus",
       "options": [
         "opus",
         "sonnet",
-        "haiku"
+        "haiku",
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-opus-5-6",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-sonnet-5-6",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5",
+        "claude-sonnet-4-6",
+        "claude-haiku-5-5",
+        "claude-haiku-4-5"
+      ]
+    },
+    "effort": {
+      "type": "string",
+      "title": "Master prompt reasoning",
+      "description": "How hard that model thinks. Higher is slower and uses more of your limits. A model without reasoning levels ignores it.",
+      "default": "medium",
+      "options": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
       ]
     }
   },

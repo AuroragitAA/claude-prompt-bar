@@ -12,7 +12,7 @@ I type fast and my prompts come out messy, so I made a bar that sits above the p
 claude plugin install prompt-bar --marketplace LegacyGH7/claude-prompt-bar
 ```
 
-Restart Claude Code and it's there, in the terminal and in the desktop app's Code tab. If the install mentions an option that isn't set, ignore it. The bar works without it.
+Restart Claude Code and it's there, in the terminal, the desktop app's Code tab and VS Code. If the install mentions an option that isn't set, ignore it. The bar works without it.
 
 No terminal? In the desktop app, click + next to the prompt box, then Plugins, Add marketplace, and enter `LegacyGH7/claude-prompt-bar`. Then click Add plugin.
 
@@ -41,7 +41,7 @@ It fixes what you wrote and doesn't add requests of its own.
 | context | how full the current chat is |
 | 5h and 7d | how much of your usage limits you've used |
 | cache | minutes left before the prompt cache goes cold |
-| Master prompt | rewrites your draft into a more detailed prompt |
+| Master prompt | rewrites your draft into a deeper prompt; its model and reasoning level are options |
 | Undo arrows | put your old text back |
 | Side chat | puts `/btw` before your draft, so it opens in a side chat (desktop app only) |
 
