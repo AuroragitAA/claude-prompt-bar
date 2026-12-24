@@ -11,9 +11,13 @@ Neither button sends anything. Each has its own **Undo** on its left, which goes
 
 **Side chat**, beside the bar in the desktop app, puts `/btw` in front of your draft; press Enter and it opens in a side chat. A second press takes `/btw` off again. It needs free room to the right of the prompt box; Ctrl+; opens a side chat too.
 
+**▾** at the left folds the bar down to that arrow; **▸** brings it back. It is remembered.
+
+**Updates**: once a day the bar asks GitHub for the latest release, sending nothing about you. When there is one, **↑ Update** installs it with Claude Code's own `plugin update`. A terminal reloads at once; VS Code and the desktop app use it from your next chat. The `updates` option turns this off.
+
 Only a press of a button calls a model. Fix Text uses Sonnet and sends your draft alone. Master prompt sends your draft and up to six recent messages of the conversation, so words like "it" are understood. Two options set it: `model` (the newest Opus by default; Sonnet, Haiku or one exact version such as `claude-opus-4-8`) and `effort`, its reasoning level (`low` to `max`, `medium` by default).
 
-In the terminal, click the button, or press Ctrl+X then Tab, then `f` for Fix Text, `m` for Master prompt or `u` for Undo.
+In the terminal, click the button, or press Ctrl+X then Tab, then `f` for Fix Text, `m` for Master prompt, `u` for Undo or `c` to fold the bar.
 
 Install:
 

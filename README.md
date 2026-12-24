@@ -43,11 +43,24 @@ It fixes what you wrote and doesn't add requests of its own.
 | cache | minutes left before the prompt cache goes cold |
 | Master prompt | rewrites your draft into a deeper prompt; its model and reasoning level are options |
 | Undo arrows | put your old text back |
+| ▾ / ▸ | folds the bar away and brings it back |
+| ↑ Update | shows when there's a new version; one click installs it |
 | Side chat | puts `/btw` before your draft, so it opens in a side chat (desktop app only) |
 
 The buttons only change what's in the box. You still press Enter yourself.
 
 Fix Text and Master prompt run on your own Claude plan, and only when you click them. Fix Text sends Claude your draft. Master prompt also sends up to six recent messages, so it knows what you're talking about.
+
+## Update
+
+From 0.5.0 the bar shows **↑ Update** when a new version is out. To do it by hand:
+
+```
+claude plugin marketplace update prompt-bar-share
+claude plugin update prompt-bar@prompt-bar-share
+```
+
+To release a version, raise `version` in `prompt-bar/.claude-plugin/plugin.json` and merge it into main. GitHub Actions makes the release.
 
 ## Remove it
 

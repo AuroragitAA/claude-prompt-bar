@@ -28,6 +28,9 @@ type World = {
   logs: string[]
   usage: Record<string, unknown>
   answer: () => unknown
+  store: Record<string, unknown>
+  release: string
+  asked: string[]
 }
 
 // Stands for the engine: the session's numbers, the prompt box and the model.
@@ -48,6 +51,9 @@ function world(on: Parameters<Parameters<typeof test>[1] & ((...a: any[]) => unk
       promptCache: { isWarm: true, expiresAt: 53 * MINUTE, ttl: '1h' },
     },
     answer: () => ({ isAnswered: true, text: 'Build an outstanding landing page.', usage: {} }),
+    store: {},
+    release: 'v0.4.0',
+    asked: [],
     ...over,
   }
   const hook = on as any
@@ -76,6 +82,14 @@ function world(on: Parameters<Parameters<typeof test>[1] & ((...a: any[]) => unk
     w.logs.push(e.text)
     return { value: undefined }
   })
+  mock.store(on, w.store)
+  mock.env(on, {})
+  // The release on GitHub and this copy's own manifest.
+  hook('http.fetch', (_: unknown, e: { url: string }) => {
+    w.asked.push(e.url)
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ tag_name: w.release }) } }
+  })
+  hook('fs.read', () => ({ value: JSON.stringify({ version: '0.4.0' }) }))
   return w
 }
 
@@ -178,7 +192,7 @@ for (const surface of SURFACES) {
       const w = world(on, { draft: 'teh page', answer: () => ({ isAnswered: true, text: 'The page.', usage: {} }) })
       const ui = await $.ui.mount({ ...BAND, surface })
       const buttons = async () => (await ui.findAll({ type: 'Button' })) as any[]
-      const keys = async () => (await buttons()).map(one => one.key)
+      const keys = async () => (await buttons()).map(one => one.key).filter(key => key !== 'fold')
       const all = ['undo-fix', 'fix', 'undo-master', 'master']
       // Only the terminal hides an Undo that cannot act.
       const isTerminal = surface === 'terminal'
@@ -197,7 +211,7 @@ for (const surface of SURFACES) {
         expect(w.draft).toBe('The page.')
       }
       const asDrawn = JSON.stringify(await buttons())
-      expect((asDrawn.match(/"hotkey":"."/g) ?? []).length).toBe(surface === 'terminal' ? 3 : 0)
+      expect((asDrawn.match(/"hotkey":"."/g) ?? []).length).toBe(surface === 'terminal' ? 4 : 0)
       expect(asDrawn.includes('"variant":"primary"')).toBe(surface !== 'desktop')
       await ui.press({ key: 'undo-fix' })
       expect(w.draft).toBe('teh page')
@@ -402,8 +416,8 @@ const at = async ($: any, surface: string, bodyColumns: number) => {
 
 for (const [surface, wide, middle, narrow] of [
   ['desktop', 90, 70, 50],
-  ['vscode', 110, 90, 45],
-  ['mobile', 110, 90, 45],
+  ['vscode', 110, 95, 45],
+  ['mobile', 110, 95, 45],
 ] as const) {
   test(`${surface} gives up words, then long labels, and never cuts a text`, async ($, on) => {
     mock.clock(on)
@@ -432,7 +446,7 @@ for (const surface of ['vscode', 'mobile'] as const) {
     world(on)
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface })
     const buttons = async () => (await ui.findAll({ type: 'Button' })) as any[]
-    const labels = ['↶', 'Fix Text', '↶', 'Master prompt']
+    const labels = ['▾', '↶', 'Fix Text', '↶', 'Master prompt']
     expect((await buttons()).map(one => one.props.label)).toEqual(labels)
     await ui.press({ key: 'master' })
     expect((await buttons()).map(one => one.props.label)).toEqual(labels)
@@ -473,5 +487,71 @@ test('one exact model and a reasoning level can be chosen', { options: { model: 
   const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
   await ui.press({ key: 'master' })
   expect(w.calls[0]).toMatchObject({ model: 'claude-opus-4-8', effort: 'max', thinking: true })
+  await ui.unmount()
+})
+
+for (const surface of SURFACES) {
+  test(`${surface}: the arrow folds the bar away and brings it back`, async ($, on) => {
+    mock.clock(on)
+    world(on)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    const keys = async () => ((await ui.findAll({ type: 'Button' })) as any[]).map(one => one.key)
+    const open = await keys()
+    expect(open[0]).toBe('fold')
+    expect((await ui.find({ key: 'fold' }))?.text).toContain('▾')
+    await ui.press({ key: 'fold' })
+    expect(await keys()).toEqual(['fold'])
+    expect((await ui.find({ key: 'fold' }))?.text).toContain('▸')
+    expect(await ui.find({ type: 'Text', text: /context/ })).toBe(undefined)
+    await ui.press({ key: 'fold' })
+    expect(await keys()).toEqual(open)
+    await ui.unmount()
+  })
+}
+
+test('the bar stays folded next time, and Side chat goes with it', async ($, on) => {
+  mock.clock(on)
+  world(on, { store: { shut: true } })
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(((await band.findAll({ type: 'Button' })) as any[]).map(one => one.key)).toEqual(['fold'])
+  const side = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+  expect(await side.find({ type: 'Client' })).toBe(undefined)
+  await band.unmount()
+  await side.unmount()
+})
+
+const started = async ($: any, on: any, over: Partial<World> = {}, surface: (typeof SURFACES)[number] = 'vscode') => {
+  const clock = mock.clock(on)
+  const w = world(on, over)
+  await $.session.start({ cwd: '/', surface, isInteractive: true })
+  await clock.advance(5_000)
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface })
+  return { w, ui }
+}
+
+for (const surface of SURFACES) {
+  test(`${surface}: a newer release shows an Update button, and pressing it answers`, async ($, on) => {
+    const { w, ui } = await started($, on, { release: 'v0.5.0' }, surface)
+    expect((await ui.find({ key: 'update' }))?.text).toContain('Update to 0.5.0')
+    await ui.press({ key: 'update' })
+    // The test's copy sits in a folder, not in the plugin cache.
+    expect(w.toasts.at(-1)).toContain('folder')
+    await ui.unmount()
+  })
+}
+
+test('no Update button when this copy is current, and GitHub is asked once a day', async ($, on) => {
+  const { w, ui } = await started($, on)
+  expect(await ui.find({ key: 'update' })).toBe(undefined)
+  expect(w.asked.length).toBe(1)
+  await $.session.start({ cwd: '/', surface: 'vscode', isInteractive: true })
+  expect(w.asked.length).toBe(1)
+  await ui.unmount()
+})
+
+test('update checks can be turned off', { options: { updates: false } }, async ($, on) => {
+  const { w, ui } = await started($, on, { release: 'v0.5.0' })
+  expect(await ui.find({ key: 'update' })).toBe(undefined)
+  expect(w.asked.length).toBe(0)
   await ui.unmount()
 })
