@@ -53,7 +53,7 @@ Fix Text and Master prompt run on your own Claude plan, and only when you click 
 
 ## Update
 
-From 0.4.0 the bar shows **↑ Update** when a new version is out. To do it by hand:
+From 0.5.0 the bar shows **↑ Update** when a new version is out. To do it by hand:
 
 ```
 claude plugin marketplace update prompt-bar-share
