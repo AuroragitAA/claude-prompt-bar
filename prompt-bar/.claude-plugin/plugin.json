@@ -46,6 +46,12 @@
         "xhigh",
         "max"
       ]
+    },
+    "updates": {
+      "type": "boolean",
+      "title": "Tell me about new versions",
+      "description": "Asks GitHub once a day and shows an Update button. Nothing about you is sent.",
+      "default": true
     }
   },
   "license": "MIT"

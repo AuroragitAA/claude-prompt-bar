@@ -3,17 +3,20 @@ import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'clau
 import { askFix, FIX_SYSTEM, grew, lost } from './fix'
 import { cell, CELLS, CONTEXT, DIVIDER, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
 import { ask, clean, parts, SYSTEM } from './master'
+import { apply, check, load } from './update'
 
 const TICK_MS = 15_000
+const CHECK_AFTER_MS = 3_000 // looking for a release waits until the session is up
+const UPDATE_COLUMNS = 17 // what the Update button takes of the line
 // Columns of the bar under which it gives something up: first the words "context" and "cache", then the long
 // button labels and a third of the cache line. What still does not fit wraps to another line: nothing is cut.
 // VS Code and the phones count columns of a proportional font, so their numbers are their own: measured
-// with VS Code's styles, one line takes 93 columns with every word, 86 without the two, 69 with short labels.
+// with VS Code's styles, one line takes 98 columns with every word, 91 without the two, 74 with short labels.
 const FIT = {
-  terminal: { words: 80, labels: 0 },
-  desktop: { words: 82, labels: 58 },
-  vscode: { words: 94, labels: 86 },
-  mobile: { words: 94, labels: 86 },
+  terminal: { words: 84, labels: 0 },
+  desktop: { words: 86, labels: 62 },
+  vscode: { words: 99, labels: 91 },
+  mobile: { words: 99, labels: 91 },
 } as const
 
 // The side chat button, in cells of the app's code font (16 pixels to a row): the bar is 68 pixels tall.
@@ -33,6 +36,9 @@ const BUSY = { fix: 'Fixing…', master: 'Rewriting…' } as const
 let working: Job | undefined
 let replaced: { job: Job; draft: string }[] = [] // the drafts that rewrites took the place of, newest last
 let ticking: { cancel: () => void } | undefined
+let latest: string | undefined // the released version that is ahead of this copy
+let updating = false
+let isInstalled = false // the update is on disk, and this session cannot reload it
 
 async function keep($: EngineInterface, surface: RenderSurface, text: string, why: string) {
   // The rewrite is paid for: it is never thrown away.
@@ -146,6 +152,24 @@ async function side($: EngineInterface) {
   else if (!isAside) $.ui.toast(draft.trim() === '' ? 'Type your question, then press Enter: it opens in a side chat.' : 'Press Enter: your text opens in a side chat.')
 }
 
+async function update($: EngineInterface, surface: RenderSurface) {
+  const version = latest // a check can finish while the update runs
+  if (updating || version === undefined) return
+  updating = true
+  $.ui.invalidate('ui.render')
+  try {
+    await apply($, version)
+    isInstalled = !(await load($, surface, working !== undefined || replaced.length > 0))
+    $.ui.toast(isInstalled ? `Prompt Bar ${version} is installed. A new chat uses it.` : `Prompt Bar ${version} is installed.`, { timeoutMs: 8000 })
+    if (!isInstalled) latest = undefined
+  } catch (error) {
+    $.ui.toast(`Update failed: ${error instanceof Error ? error.message : 'unknown'}.`, { timeoutMs: 8000 })
+  } finally {
+    updating = false
+    $.ui.invalidate('ui.render')
+  }
+}
+
 export const register: Register = (on, options) => {
   const setting = (value: unknown, or: string) => (typeof value === 'string' && value !== '' ? value : or)
   const model = setting(options.model, 'opus')
@@ -154,6 +178,13 @@ export const register: Register = (on, options) => {
     // Only the minutes move by themselves; this redraws the bar and asks no model.
     ticking?.cancel()
     ticking = $.clock.every(TICK_MS, () => $.ui.invalidate('ui.render'))
+    if (options.updates !== false) {
+      $.clock.after(CHECK_AFTER_MS, async () => {
+        // Offline or refused: no notice is the right answer, and the next session asks again.
+        latest = await check($).catch(() => undefined)
+        $.ui.invalidate('ui.render')
+      })
+    }
 
     return next(e)
   })
@@ -172,8 +203,9 @@ export const register: Register = (on, options) => {
   })
 
   // Hung from the top edge of the bar, so it stays level with it when the prompt box grows.
-  on('ui.render', { component: 'BesidePrompt' }, ($, e, next) => {
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
     if (e.surface !== 'desktop' || e.props.maxColumns < SIDE.columns + 1) return next(e)
+    if ((await $.store.get('shut')) === true) return next(e) // Side chat folds away with the bar
     const { Box, Client } = $.ui.resolve(e)
 
     return (
@@ -194,6 +226,7 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
+    const isShut = (await $.store.get('shut')) === true
     const { context, rateLimits, promptCache } = await $.session.usage()
     const now = await $.clock.now()
     const used = (kind: string) => rateLimits.find(limit => limit.kind === kind)?.percentUsed
@@ -207,8 +240,9 @@ export const register: Register = (on, options) => {
     const minutes = promptCache?.ttl === '5m' ? 5 : 60
     const part = share(left / 60_000, minutes)
     const isTerminal = e.surface === 'terminal'
-    const isRoomy = e.props.bodyColumns >= FIT[e.surface].words
-    const isTight = e.props.bodyColumns < FIT[e.surface].labels
+    const room = e.props.bodyColumns - (latest === undefined ? 0 : UPDATE_COLUMNS)
+    const isRoomy = room >= FIT[e.surface].words
+    const isTight = room < FIT[e.surface].labels
     const isTiny = e.props.bodyColumns < 40 // the gauges themselves wrap here, and a divider would be left hanging
     const { Box, Button, Text } = $.ui.resolve(e)
     const picture = (percent: number | undefined, name: string, at: Marks) => {
@@ -268,10 +302,40 @@ export const register: Register = (on, options) => {
     const between = isTerminal ? 1 : 1.1
     const bottom = isTerminal ? 'flex-end' : 'center'
 
+    // The arrow at the side folds the bar down to itself, and back. It is remembered.
+    const fold = (
+      <Button
+        key="fold"
+        plain
+        dimColor
+        label={isShut ? '▸' : '▾'}
+        hotkey={hotkey('c')}
+        onPress={async () => {
+          await $.store.set('shut', !isShut)
+          $.ui.invalidate('ui.render')
+        }}
+      />
+    )
+    // Once installed it stays as a note: a toast is gone in seconds, and not every surface shows one.
+    const updater = latest !== undefined && (
+      isInstalled
+        ? <Text key="update" dimColor>{isTight ? '✓ new chat' : `✓ ${latest} in a new chat`}</Text>
+        : <Button key="update" label={updating ? 'Updating…' : isTight ? '↑ Update' : `↑ Update to ${latest}`} onPress={press => update($, press.surface)} />
+    )
+    if (isShut) {
+      return (
+        <Box flexDirection="row" alignItems="center" gap={isTerminal ? 1 : 'sm'}>
+          {fold}
+          {updater}
+        </Box>
+      )
+    }
+
     // Each group wraps as whole pieces, so a narrow bar grows a line instead of cutting words.
     return (
       <Box width="100%" flexDirection="row" flexWrap="wrap" alignItems={bottom} gap={isTerminal ? 2 : 'sm'} rowGap={isTerminal ? 0 : 0.25}>
         <Box flexDirection="row" flexWrap="wrap" flexShrink={1} minWidth={0} alignItems={bottom} columnGap={between}>
+          {fold}
           {rings.map(({ name, percent, at }, i) => [
             i > 0 && !isTiny && divider(1),
             <Box key={name} flexDirection="row" flexWrap="nowrap" flexShrink={0} alignItems="center" gap={isTerminal ? 1 : 'xs'}>
@@ -291,6 +355,7 @@ export const register: Register = (on, options) => {
           {!isTight && !isTiny && divider(2)}
         </Box>
         <Box flexGrow={1} flexShrink={1} minWidth={0} flexDirection="row" flexWrap="wrap" justifyContent="flex-end" alignItems="center" gap={isTerminal ? 2 : 'sm'}>
+          {updater}
           <Box flexDirection="row" flexWrap="nowrap" alignItems="center" gap={isTerminal ? 1 : 0.75}>
             {undoOf('fix')}
             <Button

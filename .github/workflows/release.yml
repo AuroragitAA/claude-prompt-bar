@@ -1,0 +1,33 @@
+name: Release
+
+# One release for each version in plugin.json. The bar's Update button follows the latest one.
+on:
+  push:
+    branches: [main]
+    paths: [prompt-bar/.claude-plugin/plugin.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(gh api "repos/$GH_REPO/contents/prompt-bar/.claude-plugin/plugin.json?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' --jq .version)
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version '$version' is not x.y.z"
+            exit 1
+          fi
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "v$version is already released"
+            exit 0
+          fi
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Prompt Bar $version" --generate-notes
